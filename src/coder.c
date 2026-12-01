@@ -22,7 +22,7 @@ static int	take_dongles(t_coder *coder)
 	enqueue_request(sim, coder);
 	arbitrate(sim);
 	while (!coder->granted && !is_stopped(sim))
-		pthread_cond_wait(&sim->queue_cond, &sim->queue_lock);
+		pthread_cond_wait(&coder->cond, &sim->queue_lock);
 	granted = coder->granted;
 	coder->granted = 0;
 	pthread_mutex_unlock(&sim->queue_lock);

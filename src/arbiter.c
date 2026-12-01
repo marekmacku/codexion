@@ -42,6 +42,8 @@ static int	try_grant(t_sim *sim, t_coder *coder, long now)
 	}
 	pthread_mutex_unlock(&high->lock);
 	pthread_mutex_unlock(&low->lock);
+	if (ok)
+		pthread_cond_signal(&coder->cond);
 	return (ok);
 }
 
@@ -89,6 +91,4 @@ void	arbitrate(t_sim *sim)
 			heap_push(&sim->queue, sim->spare[i]);
 		i++;
 	}
-	if (sim->queue.size < count)
-		pthread_cond_broadcast(&sim->queue_cond);
 }

@@ -93,7 +93,7 @@ Valgrind slows the program down a lot, so use generous timings there.
 ## Resources
 
 - The Open Group Base Specifications (POSIX): `pthread_mutex_lock`, `pthread_cond_wait`,
-  `pthread_cond_broadcast`, `gettimeofday`.
+  `pthread_cond_signal`, `gettimeofday`.
 - R. and A. Arpaci-Dusseau, *Operating Systems: Three Easy Pieces*, chapters on locks, condition
   variables and common concurrency bugs (ostep.org).
 - E. G. Coffman, M. Elphick, A. Shoshani, "System Deadlocks", *ACM Computing Surveys* 3(2), 1971.
@@ -145,7 +145,7 @@ Claude (Anthropic), through Claude Code, was used for:
   holding `print_lock`. Every other print checks `stop` under the same lock.
 - **Single coder.** One coder means one dongle on the table. The coder can never hold two, waits,
   and burns out at `time_to_burnout`. The same mutex is never locked twice.
-- **Shutdown.** On stop, the monitor broadcasts the queue condition variable while holding
+- **Shutdown.** On stop, the monitor signals every coder's condition variable while holding
   `queue_lock`, so no waiting coder misses the wake-up. Sleeping coders sleep in slices of at most
   1 ms and check `stop` between slices. `main` joins every thread, then destroys every mutex and
   condition variable and frees all memory.
@@ -172,22 +172,26 @@ Claude (Anthropic), through Claude Code, was used for:
 |---|---|---|
 | `dongle[i].lock` (`pthread_mutex_t`, one per dongle) | `held`, `free_at` of that dongle | arbiter (grant), coder (release) |
 | `queue_lock` (`pthread_mutex_t`) | the request heap, tickets, reservations, each coder's `granted` and `deadline` | coders (file a request, wait), monitor (re-arbitrate) |
-| `queue_cond` (`pthread_cond_t`) | wake-up of coders waiting for a grant or for the stop | always used with `queue_lock`, broadcast while holding it |
+| `coder.cond` (`pthread_cond_t`, one per coder) | wake-up of that coder when it is granted its dongles or the simulation stops | only its coder waits on it; always used with `queue_lock` and signalled while holding it |
 | `state_lock` (`pthread_mutex_t`) | `last_start`, `compiles` of every coder, the `stop` flag | coders, monitor |
 | `print_lock` (`pthread_mutex_t`) | standard output | every log line |
 
 Lock order: `print_lock → queue_lock → dongle locks (ascending) → state_lock`.
 
 **Coders and the arbiter.** A coder files a request (`heap_push` under `queue_lock`), runs the
-arbiter once, then waits on `queue_cond` until its `granted` flag is set or the simulation stops.
+arbiter once, then waits on its own `cond` until its `granted` flag is set or the simulation stops.
 The arbiter pops every pending request in priority order. For each one, it locks the two dongle
 mutexes and grants both dongles only if both are free and cooled down. Coders never talk to each
 other directly: a coder only touches its own request and its own `granted` flag. The `granted` flag
-plus the `queue_cond` broadcast act as the custom event between the arbiter and the coders.
+plus a signal on that coder's `cond` act as the custom event between the arbiter and the coders.
+Only the granted coder is woken. Because each condition variable has a single waiter, glibc never
+runs its internal "stolen wake-up" path, which Helgrind reports as a dubious signal when many
+threads share one condition variable.
 
 **Coders and the monitor.** The coder writes `last_start` and `compiles` under `state_lock`, and the
 monitor reads them under the same lock. The monitor raises `stop` under `print_lock` +
-`state_lock`, then broadcasts `queue_cond`.
+`state_lock`, then signals every coder's `cond`. When a compile brings the last coder to the
+required count, that coder raises `stop` itself, so no line follows the completion.
 
 Examples of races that are prevented:
 
@@ -199,6 +203,6 @@ Examples of races that are prevented:
 3. **A compile starting at the instant the monitor declares a burnout.** Both decisions are taken
    under `print_lock` → `state_lock` with the same predicate
    (`now - last_start >= time_to_burnout`), so exactly one of them wins.
-4. **A coder missing the stop broadcast.** The coder checks `stop` while holding `queue_lock`, and
-   `pthread_cond_wait` releases that lock atomically. The broadcast is sent while holding
-   `queue_lock`.
+4. **A coder missing its wake-up.** The coder checks `granted` and `stop` while holding
+   `queue_lock`, and `pthread_cond_wait` releases that lock atomically. Grants and the stop signal
+   are sent while holding `queue_lock`.

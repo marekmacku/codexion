@@ -31,8 +31,15 @@ static void	set_stop(t_sim *sim)
 
 void	stop_and_wake(t_sim *sim)
 {
+	int	i;
+
 	set_stop(sim);
 	pthread_mutex_lock(&sim->queue_lock);
-	pthread_cond_broadcast(&sim->queue_cond);
+	i = 0;
+	while (i < sim->cfg.coders)
+	{
+		pthread_cond_signal(&sim->coders[i].cond);
+		i++;
+	}
 	pthread_mutex_unlock(&sim->queue_lock);
 }

@@ -38,9 +38,6 @@ static int	init_globals(t_sim *sim)
 	if (pthread_mutex_init(&sim->queue_lock, NULL))
 		return (0);
 	sim->globals_ready = 3;
-	if (pthread_cond_init(&sim->queue_cond, NULL))
-		return (0);
-	sim->globals_ready = 4;
 	return (1);
 }
 
@@ -81,6 +78,9 @@ int	init_sim(t_sim *sim)
 		if (pthread_mutex_init(&sim->dongles[i].lock, NULL))
 			return (0);
 		sim->dongles_ready++;
+		if (pthread_cond_init(&sim->coders[i].cond, NULL))
+			return (0);
+		sim->conds_ready++;
 		i++;
 	}
 	return (1);
@@ -93,8 +93,11 @@ void	destroy_sim(t_sim *sim)
 		sim->dongles_ready--;
 		pthread_mutex_destroy(&sim->dongles[sim->dongles_ready].lock);
 	}
-	if (sim->globals_ready >= 4)
-		pthread_cond_destroy(&sim->queue_cond);
+	while (sim->conds_ready > 0)
+	{
+		sim->conds_ready--;
+		pthread_cond_destroy(&sim->coders[sim->conds_ready].cond);
+	}
 	if (sim->globals_ready >= 3)
 		pthread_mutex_destroy(&sim->queue_lock);
 	if (sim->globals_ready >= 2)

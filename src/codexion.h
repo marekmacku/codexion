@@ -56,6 +56,7 @@ typedef struct s_coder
 	long			compiles;
 	long			deadline;
 	pthread_t		thread;
+	pthread_cond_t	cond;
 	struct s_sim	*sim;
 }	t_coder;
 
@@ -86,10 +87,10 @@ typedef struct s_sim
 	char			*reserved;
 	int				globals_ready;
 	int				dongles_ready;
+	int				conds_ready;
 	pthread_mutex_t	print_lock;
 	pthread_mutex_t	state_lock;
 	pthread_mutex_t	queue_lock;
-	pthread_cond_t	queue_cond;
 	pthread_t		monitor;
 }	t_sim;
 
