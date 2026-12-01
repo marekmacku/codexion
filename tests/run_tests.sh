@@ -45,11 +45,18 @@ ko() {
 run() {
 	lim=$1
 	shift
-	# The subshell keeps the shell's own "Alarm clock"/"Segmentation fault"
-	# notice out of the report; the program's stderr still goes to $WORK/err.
-	(perl -e 'alarm shift @ARGV; exec @ARGV or exit 127' "$lim" "$@" \
-		<"$WORK/null" >"$WORK/out" 2>"$WORK/err"; exit $?) 2>/dev/null
+	# perl opens $WORK/err itself: dash prints its "Alarm clock" notice on the
+	# stderr in effect while it waits, so that must not be $WORK/err.
+	(perl -e 'open(STDERR, ">", shift) or exit 127; alarm shift;
+		exec @ARGV or exit 127' "$WORK/err" "$lim" "$@" \
+		<"$WORK/null" >"$WORK/out"; exit $?) 2>/dev/null
 	RC=$?
+}
+
+# why_probe: first lines of the last probe's compiler or runtime errors.
+why_probe() {
+	r=$(grep -v '^ *$' "$WORK/probe.err" 2>/dev/null | head -2 | tr '\n' ' ')
+	printf '%s' "${r:-hung or crashed without a message}"
 }
 
 # check_log EXPECT STRICT N BURNOUT COMPILE DEBUG REFACTOR REQUIRED COOLDOWN
@@ -137,9 +144,10 @@ probe() {
 		'static void *f(void *a) { return (a); }' \
 		'int main(void) { pthread_t t; pthread_create(&t, 0, f, 0);' \
 		'pthread_join(t, 0); return (0); }' >"$WORK/probe.c"
-	cc -pthread "$@" "$WORK/probe.c" -o "$WORK/probe" >/dev/null 2>&1 \
-		&& (perl -e 'alarm 15; exec @ARGV or exit 127' $PREFIX "$WORK/probe" \
-		>/dev/null 2>&1; exit $?) 2>/dev/null
+	cc -pthread "$@" "$WORK/probe.c" -o "$WORK/probe" >"$WORK/probe.err" 2>&1 \
+		&& (perl -e 'open(STDERR, ">", shift) or exit 127; alarm 15;
+		exec @ARGV or exit 127' "$WORK/probe.err" $PREFIX "$WORK/probe" \
+		>/dev/null; exit $?) 2>/dev/null
 }
 
 # tool_run DESC TOOLPATTERN LIMIT ARGS(8): run $TOOL (a sanitizer binary or a
@@ -417,7 +425,7 @@ if ! probe $SAN && command -v setarch >/dev/null 2>&1; then
 fi
 if ! probe $SAN; then
 	PREFIX=""
-	skip "AddressSanitizer does not work on this machine (run on Linux)"
+	skip "AddressSanitizer does not work here: $(why_probe)"
 	SAN="-fsanitize=undefined -fno-sanitize-recover=all"
 	NAME="ubsan"
 	probe $SAN || SAN=""
@@ -442,7 +450,9 @@ fi
 # ---------------------------------------------------------------- TSan
 section "ThreadSanitizer (data races, lock-order inversions)"
 PREFIX=""
+why_plain=""
 if ! probe -fsanitize=thread && command -v setarch >/dev/null 2>&1; then
+	why_plain="$(why_probe) | with setarch -R: "
 	PREFIX="setarch $(uname -m) -R"
 fi
 if probe -fsanitize=thread; then
@@ -457,7 +467,7 @@ if probe -fsanitize=thread; then
 		ko "tsan build" "$(head -10 "$WORK/cc")"
 	fi
 else
-	skip "ThreadSanitizer does not work on this machine (run on Linux)"
+	skip "ThreadSanitizer does not work here: $why_plain$(why_probe)"
 fi
 PREFIX=""
 
