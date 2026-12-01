@@ -73,6 +73,10 @@ long	log_compile_end(t_coder *coder)
 		now = sim_time(sim);
 		print_line(now, coder->id, MSG_DEBUG);
 	}
+	if (coder->compiles == sim->cfg.required)
+		sim->finished++;
+	if (sim->finished == sim->cfg.coders)
+		sim->stop = 1;
 	pthread_mutex_unlock(&sim->state_lock);
 	pthread_mutex_unlock(&sim->print_lock);
 	return (now);

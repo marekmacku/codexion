@@ -77,6 +77,7 @@ typedef struct s_sim
 	t_config		cfg;
 	long			start_us;
 	int				stop;
+	int				finished;
 	long			next_ticket;
 	t_coder			*coders;
 	t_dongle		*dongles;
